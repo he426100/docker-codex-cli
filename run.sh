@@ -12,12 +12,19 @@ HOME_VOLUME="${HOME_VOLUME:-codex-cli-home}"
 MOUNT_SSH_AGENT="${MOUNT_SSH_AGENT:-0}"
 WORKSPACE_VOLUME="${WORKSPACE_VOLUME:-codex-cli-workspace}"
 NETWORK_MODE="${NETWORK_MODE:-host}"
-HOST_CODEX_DIR="${HOST_CODEX_DIR:-$HOME/.codex}"
+HOST_USER="${HOST_USER:-$(id -un)}"
+HOST_GROUP="${HOST_GROUP:-$(id -gn)}"
+HOST_HOME_DIR="${HOST_HOME_DIR:-$HOME}"
+HOST_CODEX_DIR="${HOST_CODEX_DIR:-$HOST_HOME_DIR/.codex}"
 HOST_CODEX_CONFIG_FILE="${HOST_CODEX_CONFIG_FILE:-}"
 HOST_CODEX_AUTH_FILE="${HOST_CODEX_AUTH_FILE:-}"
-HOST_WORKSPACE_DIR="${HOST_WORKSPACE_DIR:-$HOME/git}"
-HOST_GITCONFIG_FILE="${HOST_GITCONFIG_FILE:-$HOME/.gitconfig}"
-HOST_GIT_CREDENTIALS_FILE="${HOST_GIT_CREDENTIALS_FILE:-$HOME/.git-credentials}"
+HOST_WORKSPACE_DIR="${HOST_WORKSPACE_DIR:-$HOST_HOME_DIR/git}"
+HOST_GITCONFIG_FILE="${HOST_GITCONFIG_FILE:-$HOST_HOME_DIR/.gitconfig}"
+HOST_GIT_CREDENTIALS_FILE="${HOST_GIT_CREDENTIALS_FILE:-$HOST_HOME_DIR/.git-credentials}"
+CONTAINER_USER="${CONTAINER_USER:-$HOST_USER}"
+CONTAINER_GROUP="${CONTAINER_GROUP:-$HOST_GROUP}"
+CONTAINER_HOME_DIR="${CONTAINER_HOME_DIR:-$HOST_HOME_DIR}"
+CONTAINER_GIT_DIR="${CONTAINER_GIT_DIR:-$HOST_WORKSPACE_DIR}"
 
 usage() {
   cat <<'EOF'
@@ -90,6 +97,19 @@ if [[ -n "$HOST_CODEX_AUTH_FILE" ]]; then
   HOST_CODEX_AUTH_FILE="$(abs_path "$HOST_CODEX_AUTH_FILE")"
 fi
 
+HOST_CODEX_DIR="$(abs_path "$HOST_CODEX_DIR")"
+HOST_WORKSPACE_DIR="$(abs_path "$HOST_WORKSPACE_DIR")"
+
+if [[ "$CONTAINER_HOME_DIR" != /* ]]; then
+  echo "CONTAINER_HOME_DIR 必须是绝对路径: $CONTAINER_HOME_DIR" >&2
+  exit 1
+fi
+
+if [[ "$CONTAINER_GIT_DIR" != /* ]]; then
+  echo "CONTAINER_GIT_DIR 必须是绝对路径: $CONTAINER_GIT_DIR" >&2
+  exit 1
+fi
+
 mkdir -p "$HOST_CODEX_DIR" "$HOST_WORKSPACE_DIR"
 
 docker_args=(
@@ -118,22 +138,26 @@ docker_args+=(
   -e "CODEX_SANDBOX_MODE=$CODEX_SANDBOX_MODE"
   -e "LOCAL_UID=$(id -u)"
   -e "LOCAL_GID=$(id -g)"
-  --mount "type=volume,source=$HOME_VOLUME,target=/home/codex"
+  -e "LOCAL_USER=$CONTAINER_USER"
+  -e "LOCAL_GROUP=$CONTAINER_GROUP"
+  -e "LOCAL_HOME=$CONTAINER_HOME_DIR"
+  -e "LOCAL_GIT_DIR=$CONTAINER_GIT_DIR"
+  --mount "type=volume,source=$HOME_VOLUME,target=$CONTAINER_HOME_DIR"
   --mount "type=volume,source=$WORKSPACE_VOLUME,target=/workspace"
-  --mount "type=bind,source=$HOST_CODEX_DIR,target=/home/codex/.codex"
-  --mount "type=bind,source=$HOST_WORKSPACE_DIR,target=/workspace/git"
-  -w "/workspace"
+  --mount "type=bind,source=$HOST_CODEX_DIR,target=$CONTAINER_HOME_DIR/.codex"
+  --mount "type=bind,source=$HOST_WORKSPACE_DIR,target=$CONTAINER_GIT_DIR"
+  -w "$CONTAINER_GIT_DIR"
 )
 
 if [[ -f "$HOST_GITCONFIG_FILE" ]]; then
   docker_args+=(
-    --mount "type=bind,source=$HOST_GITCONFIG_FILE,target=/home/codex/.gitconfig,readonly"
+    --mount "type=bind,source=$HOST_GITCONFIG_FILE,target=$CONTAINER_HOME_DIR/.gitconfig,readonly"
   )
 fi
 
 if [[ -f "$HOST_GIT_CREDENTIALS_FILE" ]]; then
   docker_args+=(
-    --mount "type=bind,source=$HOST_GIT_CREDENTIALS_FILE,target=/home/codex/.git-credentials,readonly"
+    --mount "type=bind,source=$HOST_GIT_CREDENTIALS_FILE,target=$CONTAINER_HOME_DIR/.git-credentials,readonly"
   )
 fi
 
@@ -143,7 +167,7 @@ if [[ -n "$HOST_CODEX_CONFIG_FILE" ]]; then
     exit 1
   fi
   docker_args+=(
-    --mount "type=bind,source=$HOST_CODEX_CONFIG_FILE,target=/home/codex/.codex/config.toml,readonly"
+    --mount "type=bind,source=$HOST_CODEX_CONFIG_FILE,target=$CONTAINER_HOME_DIR/.codex/config.toml,readonly"
   )
 fi
 
@@ -153,7 +177,7 @@ if [[ -n "$HOST_CODEX_AUTH_FILE" ]]; then
     exit 1
   fi
   docker_args+=(
-    --mount "type=bind,source=$HOST_CODEX_AUTH_FILE,target=/home/codex/.codex/auth.json,readonly"
+    --mount "type=bind,source=$HOST_CODEX_AUTH_FILE,target=$CONTAINER_HOME_DIR/.codex/auth.json,readonly"
   )
 fi
 
