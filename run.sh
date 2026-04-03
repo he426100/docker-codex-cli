@@ -12,8 +12,7 @@ HOME_VOLUME="${HOME_VOLUME:-codex-cli-home}"
 MOUNT_SSH_AGENT="${MOUNT_SSH_AGENT:-0}"
 WORKSPACE_VOLUME="${WORKSPACE_VOLUME:-codex-cli-workspace}"
 NETWORK_MODE="${NETWORK_MODE:-host}"
-HOST_USER="${HOST_USER:-$(id -un)}"
-HOST_GROUP="${HOST_GROUP:-$(id -gn)}"
+USE_HOST_PROXY="${USE_HOST_PROXY:-1}"
 HOST_HOME_DIR="${HOST_HOME_DIR:-$HOME}"
 HOST_CODEX_DIR="${HOST_CODEX_DIR:-$HOST_HOME_DIR/.codex}"
 HOST_CODEX_CONFIG_FILE="${HOST_CODEX_CONFIG_FILE:-}"
@@ -21,15 +20,13 @@ HOST_CODEX_AUTH_FILE="${HOST_CODEX_AUTH_FILE:-}"
 HOST_WORKSPACE_DIR="${HOST_WORKSPACE_DIR:-$HOST_HOME_DIR/git}"
 HOST_GITCONFIG_FILE="${HOST_GITCONFIG_FILE:-$HOST_HOME_DIR/.gitconfig}"
 HOST_GIT_CREDENTIALS_FILE="${HOST_GIT_CREDENTIALS_FILE:-$HOST_HOME_DIR/.git-credentials}"
-CONTAINER_USER="${CONTAINER_USER:-$HOST_USER}"
-CONTAINER_GROUP="${CONTAINER_GROUP:-$HOST_GROUP}"
 CONTAINER_HOME_DIR="${CONTAINER_HOME_DIR:-$HOST_HOME_DIR}"
 CONTAINER_GIT_DIR="${CONTAINER_GIT_DIR:-$HOST_WORKSPACE_DIR}"
 
 usage() {
   cat <<'EOF'
 用法:
-  ./run.sh [--config PATH] [--auth PATH] [--ssh-agent] [--codex-sandbox] [--codex-bypass] [--] [容器命令...]
+  ./run.sh [--config PATH] [--auth PATH] [--ssh-agent] [--no-proxy] [--codex-sandbox] [--codex-bypass] [--] [容器命令...]
 EOF
 }
 
@@ -67,6 +64,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --ssh-agent)
       MOUNT_SSH_AGENT=1
+      shift
+      ;;
+    --no-proxy)
+      USE_HOST_PROXY=0
       shift
       ;;
     --codex-bypass)
@@ -131,17 +132,32 @@ if [[ -n "$NETWORK_MODE" ]]; then
   )
 fi
 
+if [[ "$USE_HOST_PROXY" != "0" ]]; then
+  proxy_vars=(
+    http_proxy
+    https_proxy
+    all_proxy
+    HTTP_PROXY
+    HTTPS_PROXY
+    ALL_PROXY
+    no_proxy
+    NO_PROXY
+  )
+
+  for proxy_var in "${proxy_vars[@]}"; do
+    if [[ -n "${!proxy_var:-}" ]]; then
+      docker_args+=(
+        -e "$proxy_var=${!proxy_var}"
+      )
+    fi
+  done
+fi
+
 docker_args+=(
   -e "CODEX_APPROVAL_POLICY=$CODEX_APPROVAL_POLICY"
   -e "CODEX_BYPASS_APPROVALS_AND_SANDBOX=$CODEX_BYPASS_APPROVALS_AND_SANDBOX"
   -e "CODEX_INNER_SANDBOX=$CODEX_INNER_SANDBOX"
   -e "CODEX_SANDBOX_MODE=$CODEX_SANDBOX_MODE"
-  -e "LOCAL_UID=$(id -u)"
-  -e "LOCAL_GID=$(id -g)"
-  -e "LOCAL_USER=$CONTAINER_USER"
-  -e "LOCAL_GROUP=$CONTAINER_GROUP"
-  -e "LOCAL_HOME=$CONTAINER_HOME_DIR"
-  -e "LOCAL_GIT_DIR=$CONTAINER_GIT_DIR"
   --mount "type=volume,source=$HOME_VOLUME,target=$CONTAINER_HOME_DIR"
   --mount "type=volume,source=$WORKSPACE_VOLUME,target=/workspace"
   --mount "type=bind,source=$HOST_CODEX_DIR,target=$CONTAINER_HOME_DIR/.codex"
